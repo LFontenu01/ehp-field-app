@@ -16,6 +16,7 @@
 *{box-sizing:border-box}
 html,body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
 header{position:sticky;top:0;z-index:5;background:var(--accent);color:#fff;padding:12px 16px;display:flex;align-items:center;gap:10px}
+[hidden]{display:none!important}
 header h1{font-size:18px;margin:0;flex:1}
 header button{background:rgba(255,255,255,.18);color:#fff;border:0;border-radius:8px;padding:8px 12px;font:600 14px system-ui}
 main{max-width:860px;margin:0 auto;padding:16px 16px 80px}
@@ -127,7 +128,9 @@ function showLock(msg){
   V.innerHTML=`<div class="lockwrap"><div class="card" style="text-align:center"><div style="font-size:44px">🔒</div><h2 style="margin:6px 0">EHP Field App</h2>
   <p class="muted">${esc(META.device_name)} · ${esc(META.officer)}</p>${msg?`<p class="muted">${esc(msg)}</p>`:''}
   <input id="pw" type="password" placeholder="App password" autocomplete="current-password" style="text-align:center">
-  <p id="pmsg" class="err"></p><button class="btn" id="unl" style="width:100%">Unlock</button></div></div>`;
+  <p id="pmsg" class="err"></p><button class="btn" id="unl" style="width:100%">Unlock</button>
+  <button id="rst" style="margin-top:16px;background:none;border:0;color:var(--muted);font:14px system-ui;text-decoration:underline;cursor:pointer">Forgot the password? Reset this tablet</button></div></div>`;
+  $('#rst').onclick=showReset;
   const tryU=async()=>{
     const m=$('#pmsg'); if(Date.now()<lockUntil) return m.textContent=`Too many attempts. Wait ${Math.ceil((lockUntil-Date.now())/1000)} s.`;
     try{ const key=await FC.deriveKey($('#pw').value,FC.unb64(META.salt)); const v=await FC.open(key,META.verifier); if(v!=='ehp27') throw 0;
@@ -135,6 +138,22 @@ function showLock(msg){
     catch(e){ fails++; if(fails>=5){ lockUntil=Date.now()+60000; fails=0; } m.textContent='Wrong password.'; }
   };
   $('#unl').onclick=tryU; $('#pw').onkeydown=e=>{ if(e.key==='Enter') tryU(); }; $('#pw').focus();
+}
+// A forgotten app password cannot be recovered (it is the encryption key), so the only way back in is to delete
+// this tablet's data and set it up again. Records already exported to the War Room are safe there.
+async function showReset(){
+  const nRec=(await DB.all('rec')).length, nPh=(await DB.all('photo')).length, last=META.last_export?new Date(META.last_export).toLocaleString():'';
+  V.innerHTML=`<div class="lockwrap"><div class="card"><h2 style="margin-top:0">Reset this tablet</h2>
+  <p>The app password cannot be recovered. Resetting <b>deletes everything stored on this tablet</b>: ${nRec} record${nRec===1?'':'s'} and ${nPh} photo${nPh===1?'':'s'} and recording${nPh===1?'':'s'}.</p>
+  <p class="muted">${last?`Last export to the War Room: ${esc(last)}. Anything entered after that will be lost.`:'This tablet has never been exported, so nothing on it is saved in the War Room.'} Records already in the War Room are safe there.</p>
+  <p class="muted">Afterwards, set the tablet up again with a new password and the campaign sync key, then import the master file from the War Room to bring the records back.</p>
+  <label>Type RESET to confirm</label><input id="r_txt" autocomplete="off" autocapitalize="characters">
+  <p id="r_msg" class="err"></p>
+  <div class="row"><button class="btn sec" id="r_no">Cancel</button><button class="btn bad" id="r_go">Delete everything and reset</button></div></div></div>`;
+  $('#r_no').onclick=()=>showLock();
+  $('#r_go').onclick=async()=>{ if($('#r_txt').value.trim().toUpperCase()!=='RESET') return $('#r_msg').textContent='Type RESET to confirm.';
+    await DB.clear('rec'); await DB.clear('photo'); await DB.clear('meta'); META=null; KEY=null; SYNC=null; MEM=null; showSetup(); };
+  $('#r_txt').focus();
 }
 function lock(msg){ KEY=null; SYNC=null; MEM=null; showLock(msg); }
 
